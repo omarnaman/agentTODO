@@ -13,13 +13,18 @@ agents use to refer to it.
 | **Service** | REST API, markdown and CSV views, and a spreadsheet-style web UI, backed by PostgreSQL | `server/` |
 | **MCP server** | Tools for agents (`todo_get_list`, `todo_update_task`, …), over Streamable HTTP or stdio | `mcp-server/` |
 | **Claude Code plugin** | The MCP connection, two skills, and a mod that shows the list in a panel beside the chat | `plugin/` |
+| **Obsidian plugin** | Keeps lists synced as notes, in both directions | `obsidian-plugin/` |
 
 ```
  agents ──MCP──▶ mcp :8081 ──HTTP──▶ app :8080 ──▶ PostgreSQL
- curl / scripts ───────────────────▶ app :8080
- people (browser) ─────────────────▶ app :8080  (web UI)
- Claude Code panel ────────────────▶ app :8080  (polls the list)
+ curl / scripts ───────────────────▶ app :8080        │
+ people (browser) ◀───── events ───▶ app :8080  ◀── LISTEN/NOTIFY
+ Claude Code panel ◀──── events ─── app :8080
+ Obsidian notes ◀─────── events ───▶ app :8080
 ```
+
+Clients don't poll: they subscribe to a list's event stream, and every change is pushed to
+them as a small delta that they apply in place.
 
 ## Quick start (Docker)
 
@@ -58,8 +63,8 @@ docker run --rm -e DATABASE_URL=postgresql://... agent-todo agent-todo init-db
 ## Using lists
 
 **People** open `http://<host>:8080`, create a list or open one by id, and edit cells in
-place. The page refreshes itself every few seconds and warns when someone else changed a task
-you were editing. Enter your name in the header so the activity log shows who did what.
+place. Changes from anyone else appear as they happen (the header shows **● live**), and the
+page warns when someone else changed a task you were editing. Enter your name in the header so the activity log shows who did what.
 
 **Agents with a shell** need one line in their prompt:
 
@@ -76,6 +81,8 @@ curl -X PATCH http://todo.lan:8080/api/lists/amber-falcon-river/tasks/3 \
 **Agents with MCP** get these tools:
 
 * reads: `todo_find_lists`, `todo_get_list`, `todo_get_activity`
+* waiting: `todo_wait_for_changes` returns as soon as someone else changes the list (or
+  at once if it changed since the version the agent last saw), saying who changed what
 * writes: `todo_create_list`, `todo_add_tasks`, `todo_update_task`, `todo_batch`, `todo_move_task`, `todo_update_list`
 * destructive: `todo_delete_task`, `todo_archive_list`
 
@@ -88,10 +95,36 @@ Each list is also a resource at `todo://lists/<id>`.
 * Optimistic concurrency guards against overwriting someone else's change:
   * Send `expected_version` on a task update; a stale version gets `409` with the current task.
   * Or send `If-Match: "v<n>"` for the whole list; a mismatch gets `412`.
-  * Reads return an `ETag`, and `If-None-Match` gets `304`, which makes polling cheap.
+  * Reads return an `ETag`, and `If-None-Match` gets `304`.
 * `POST /api/lists/<id>/batch` applies several operations at once; if one fails, none are applied.
 * Every change is written to an activity log (`/api/lists/<id>/activity?since_id=`).
 * Errors are JSON with a `hint` that tells an agent how to fix its request.
+
+### Live updates
+
+Each write is published with PostgreSQL `NOTIFY`, and the service streams it to subscribers
+as [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
+
+```bash
+curl -N http://todo.lan:8080/api/lists/amber-falcon-river/events
+```
+
+| Event | When | Data |
+|---|---|---|
+| `snapshot` | first, on a new subscription | the whole list, as `GET /api/lists/<id>` |
+| `change` | after each write | `from_version`, `version`, the list's title and counts, the changed tasks in full, `deleted` task numbers, the full task `order`, and the activity entries |
+| `list_deleted` | the list was deleted | its id; the stream ends |
+
+* Each event's `id` is the list version. A reconnect with `Last-Event-ID` (or `?since=<version>`)
+  gets only what it missed instead of a snapshot; after a long gap it gets a fresh snapshot.
+* `?max_seconds=N` ends the stream cleanly after N seconds, for clients with request timeouts.
+* A comment line is sent every 15 seconds to keep proxies from closing the connection.
+* `GET /api/events` streams every list's summary (`list` and `list_deleted` events) and is
+  what the index page uses. It is off when `AGENT_TODO_ENABLE_LIST_INDEX=false`.
+
+To apply a `change`, replace the tasks it carries, remove the `deleted` ones, and order the
+tasks by `order`. If `from_version` is newer than the version you hold, reconnect with your
+version to catch up.
 
 ## Claude Code plugin
 
@@ -104,7 +137,10 @@ The plugin bundles:
 * **A mod that adds a list panel beside the chat**:
   * `/todo amber-falcon-river` shows a list, `/todo` reopens the panel, `/todo off` closes it.
   * The panel switches to whichever list Claude reads or edits through the MCP tools.
-  * It refreshes every 5 seconds.
+  * It subscribes to the list's events, so changes from anyone appear immediately.
+  * Select a task to see its details: status, owner, area, when it last changed and by
+    whom, and its notes (✎ marks tasks that have notes). **← List** goes back; **↑/↓** step
+    to the neighbouring tasks (`b`, `k`, `j` while the panel has focus).
   * While a list is shown, Claude is told which list "the todo list" means.
 
 Install it from this repository, which is a plugin marketplace:
@@ -125,6 +161,54 @@ Installing prompts for the options (you can change them later in `/config`):
 
 For development, load the plugin straight from the folder with
 `claude --plugin-dir ./plugin`.
+
+## Obsidian plugin
+
+Keeps lists synced as notes in an Obsidian vault, live and in both directions. Each list is
+one note:
+
+```markdown
+---
+agent-todo: amber-falcon-river
+agent-todo-version: 7
+agent-todo-url: http://todo.lan:8080/amber-falcon-river
+---
+# Ship v1
+- [x] Write tests [owner:: amy] [area:: QA] ^t1
+    - [2026-12-13 10:00 amy] all green
+- [/] Deploy [owner:: claude] ^t2
+- [!] Wait on legal ^t3
+- [ ] Announce ^t4
+```
+
+* Status is the checkbox: `[ ]` to do, `[/]` in progress, `[!]` blocked, `[x]` done.
+* Owner and area are `[owner:: …]` and `[area:: …]` fields. `^tN` holds the task number; leave
+  it in place.
+* Ticking a box, editing the text, owner or area, reordering lines, or adding a `- [ ] new task`
+  line is sent to the service. Edits made while Obsidian was closed are sent on the next start.
+* Notes (the indented lines) are read-only, and deleted lines are restored with a notice:
+  delete tasks in the web UI.
+* If someone else changed the same task at the same moment, your edit is refused with a notice
+  and the note shows the latest list.
+
+**Install** (it is not in the community plugin directory):
+
+```bash
+cd obsidian-plugin && npm install && npm run build
+mkdir -p "<vault>/.obsidian/plugins/agent-todo-sync"
+cp main.js manifest.json "<vault>/.obsidian/plugins/agent-todo-sync/"
+```
+
+Then, in Obsidian:
+
+1. In **Settings → Community plugins**, reload the installed plugins and turn on **Agent Todo Sync**.
+2. In its settings, set the **Service URL** (e.g. `http://todo.lan:8080`), the folder for list
+   notes and your name for the activity log.
+3. Run **Sync a list into a note…** from the command palette with a list id.
+4. To turn a note of checkboxes into a new list, run **Create a list from the current note**.
+
+The status bar shows how many lists are live. The service allows Obsidian's origins
+(`app://obsidian.md`, `capacitor://localhost`) by default; see `AGENT_TODO_CORS_ORIGINS`.
 
 ## Other agents
 
@@ -183,7 +267,7 @@ prefix), then the defaults below.
 | `AGENT_TODO_AUTO_MIGRATE` | `true` | apply pending migrations on start |
 | `AGENT_TODO_ENABLE_LIST_INDEX` | `true` | `false` hides the list of lists, so a list can only be found by its id |
 | `AGENT_TODO_ALLOWED_HOSTS` | `*` | accepted `Host` headers, e.g. `todo.lan,192.168.1.50`; protects against DNS rebinding |
-| `AGENT_TODO_CORS_ORIGINS` | empty | other web origins allowed to call the API from a browser |
+| `AGENT_TODO_CORS_ORIGINS` | `app://obsidian.md,capacitor://localhost` | web origins allowed to call the API from a browser (the defaults are Obsidian desktop and mobile) |
 | `AGENT_TODO_READ_ONLY` | `false` | reject all writes (maintenance) |
 | `AGENT_TODO_MAX_TASKS_PER_LIST` | `1000` | limit per list |
 | `AGENT_TODO_MAX_BODY_BYTES` | `1048576` | request size limit |
@@ -211,7 +295,7 @@ The service has no authentication by design. Deploy it only on a network you tru
   caller says. The activity log records what clients claimed, not proven identities.
 * **Browser attacks are limited:**
   * Cross-origin writes are refused.
-  * There is no CORS unless you configure it.
+  * CORS is limited to Obsidian's origins unless you configure more.
   * `AGENT_TODO_ALLOWED_HOSTS` blocks DNS rebinding.
   * All user content is escaped in the UI.
 * **Prompt injection.** Task text written by one agent is read by others. The skills, the
@@ -236,8 +320,11 @@ DATABASE_URL=postgresql://postgres:test@localhost:55432/agent_todo uv run agent-
 # MCP server: end-to-end tests against a running service
 cd mcp-server && uv sync && AGENT_TODO_TEST_URL=http://localhost:8080 uv run pytest
 
-# plugin
+# Claude Code plugin
 claude plugin validate plugin && claude plugin test plugin
+
+# Obsidian plugin: format tests always; sync tests against a running service
+cd obsidian-plugin && npm install && AGENT_TODO_TEST_URL=http://localhost:8080 npm test
 ```
 
 Layout:
@@ -245,9 +332,13 @@ Layout:
 * `server/src/agent_todo/`
   * `service.py`: all SQL and business logic.
   * `api.py`, `web.py`: thin HTTP layers over it.
+  * `events.py`: the LISTEN connection and the event streams.
+  * `static/app.js`: the web UI.
   * `migrations/`: numbered SQL files, applied under an advisory lock.
 * `mcp-server/src/agent_todo_mcp/server.py`: the MCP tools, which wrap the REST API.
 * `plugin/hooks/register.tsx`: the Claude Code panel mod.
+* `obsidian-plugin/src/`: `format.ts` (note ⇄ list), `engine.ts` (sync, no Obsidian
+  dependency), `main.ts` (the Obsidian glue).
 
 ## Credits
 
