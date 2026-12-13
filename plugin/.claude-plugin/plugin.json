@@ -1,6 +1,6 @@
 {
   "name": "agent-todo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shared todo lists for agents and operators: MCP tools, a planning skill, and a live list panel beside the chat",
   "author": {
     "name": "Agent Todo maintainers"
