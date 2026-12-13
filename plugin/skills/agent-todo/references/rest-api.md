@@ -33,6 +33,12 @@ curl -s -X POST $S/api/lists/amber-falcon-river/batch -H 'Content-Type: applicat
 
 # what changed since activity id 120
 curl -s "$S/api/lists/amber-falcon-river/activity?since_id=120"
+
+# wait for changes instead of polling: a Server-Sent Events stream. With since=<the list
+# version you hold> you get only later changes; one "change" event per write carries the
+# changed tasks, deleted task numbers, the new order and who did it. Stop reading once you
+# have the change you wanted; max_seconds ends the stream if nothing happens.
+curl -sN "$S/api/lists/amber-falcon-river/events?since=12&max_seconds=300"
 ```
 
 Errors are JSON: `{"error": {"code", "message", "hint"}}`. Follow the hint. A 409 with
