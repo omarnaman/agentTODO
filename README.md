@@ -28,8 +28,11 @@ them as a small delta that they apply in place.
 
 ## Quick start (Docker)
 
+The service needs PostgreSQL (tested with 17). Most deployments point it at a PostgreSQL they
+already run; a bundled one is available if you have none.
+
 ```bash
-cp .env.example .env            # change POSTGRES_PASSWORD; optionally set AGENT_TODO_PUBLIC_BASE_URL
+cp .env.example .env            # set DATABASE_URL; optionally AGENT_TODO_PUBLIC_BASE_URL
 docker compose up -d --build
 docker compose run --rm app agent-todo init-db --with-sample   # optional: prints a demo list id
 ```
@@ -39,25 +42,52 @@ docker compose run --rm app agent-todo init-db --with-sample   # optional: print
 * API reference: `http://<host>:8080/docs`
 * MCP endpoint: `http://<host>:8081/mcp`
 
-The database schema is created on first start (`AGENT_TODO_AUTO_MIGRATE=true`). Running
-`agent-todo init-db` does the same explicitly, and also creates the database itself if it is
-missing. It is safe to run again.
+The schema is created on first start (`AGENT_TODO_AUTO_MIGRATE=true`). Running
+`agent-todo init-db` does the same explicitly, and also creates the database if it is
+missing and the role may create databases. It is safe to run again.
 
-### Using your own PostgreSQL
+### Connecting to your PostgreSQL
 
-Delete the `db` service from `docker-compose.yml` and set `DATABASE_URL` in `.env`:
+Set `DATABASE_URL` in `.env`:
 
+| PostgreSQL runs | `DATABASE_URL` |
+|---|---|
+| on another machine | `postgresql://todo:secret@db.lan:5432/agent_todo` |
+| on the Docker host itself | `postgresql://todo:secret@host.docker.internal:5432/agent_todo` |
+
+Prepare a role and database once (or give the role `CREATEDB` and let `init-db` create it):
+
+```sql
+CREATE ROLE todo LOGIN PASSWORD 'secret';
+CREATE DATABASE agent_todo OWNER todo;
 ```
-DATABASE_URL=postgresql://todo:secret@db.lan:5432/agent_todo
-```
 
-Then run `docker compose run --rm app agent-todo init-db` once. Alternatively, run the
-image on its own:
+* The role needs to own the database, or at least create tables in its `public` schema; it
+  needs no other privileges.
+* For a PostgreSQL on the Docker host, it must listen on an address containers can reach
+  (`listen_addresses`), and `pg_hba.conf` must allow the Docker network.
+* Use a direct connection or a session-pooling proxy. Transaction-pooling PgBouncer breaks
+  live updates, which hold a `LISTEN` connection.
+* To keep the password out of `.env`, mount it as a Docker secret and set
+  `DATABASE_URL_FILE` instead.
+
+The service runs without Compose too:
 
 ```bash
 docker build -t agent-todo server/
-docker run -d -p 8080:8080 -e DATABASE_URL=postgresql://... agent-todo
 docker run --rm -e DATABASE_URL=postgresql://... agent-todo agent-todo init-db
+docker run -d -p 8080:8080 -e DATABASE_URL=postgresql://... agent-todo
+```
+
+### Bundled PostgreSQL (optional)
+
+If you have no PostgreSQL, the Compose file can run one beside the services. It is not
+published on the network, and its data lives in the `pgdata` volume. In `.env`:
+
+```
+COMPOSE_PROFILES=db
+POSTGRES_PASSWORD=change-me
+DATABASE_URL=postgresql://todo:change-me@db:5432/agent_todo
 ```
 
 ## Using lists
@@ -305,6 +335,7 @@ The service has no authentication by design. Deploy it only on a network you tru
   matters on your network.
 * **Recovery.** Archiving is a soft delete (`DELETE /api/lists/<id>` without `hard=true`),
   and the activity log shows what changed. Back up the database regularly:
+  `pg_dump` your database as usual; with the bundled one,
   `docker compose exec db pg_dump -U todo agent_todo > backup.sql`.
 
 ## Development

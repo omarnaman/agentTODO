@@ -1,12 +1,15 @@
-# Agent Todo: service + MCP server + PostgreSQL.
+# Agent Todo: service + MCP server, using a PostgreSQL you already run.
+#   cp .env.example .env    # set DATABASE_URL
 #   docker compose up -d --build
 # Web UI and REST API: http://<host>:8080      MCP (Streamable HTTP): http://<host>:8081/mcp
 #
-# To use an existing PostgreSQL instead of the bundled one, delete the `db` service and
-# its depends_on entry, and set DATABASE_URL in .env.
+# No PostgreSQL yet? The `db` profile adds one: set COMPOSE_PROFILES=db in .env (or pass
+# --profile db) and DATABASE_URL=postgresql://todo:<POSTGRES_PASSWORD>@db:5432/agent_todo.
 
 services:
+  # Optional bundled database: only started with the `db` profile.
   db:
+    profiles: [db]
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-todo}
@@ -26,7 +29,7 @@ services:
     build: ./server
     image: agent-todo:latest
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://todo:todo@db:5432/agent_todo}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env to your PostgreSQL (see .env.example)}
       AGENT_TODO_AUTO_MIGRATE: ${AGENT_TODO_AUTO_MIGRATE:-true}
       AGENT_TODO_PUBLIC_BASE_URL: ${AGENT_TODO_PUBLIC_BASE_URL:-}
       AGENT_TODO_ALLOWED_HOSTS: ${AGENT_TODO_ALLOWED_HOSTS:-*}
@@ -34,9 +37,13 @@ services:
       AGENT_TODO_READ_ONLY: ${AGENT_TODO_READ_ONLY:-false}
     ports:
       - "${AGENT_TODO_BIND:-0.0.0.0}:${AGENT_TODO_PORT:-8080}:8080"
+    # lets DATABASE_URL reach a PostgreSQL on the Docker host as host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
+        required: false   # waited for only when the db profile is on
     restart: unless-stopped
 
   mcp:
