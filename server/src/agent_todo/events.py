@@ -81,7 +81,7 @@ class EventHub:
                     async for note in conn.notifies():
                         try:
                             await self._dispatch(json.loads(note.payload))
-                        except Exception:  # noqa: BLE001 - one bad event must not stop the hub
+                        except Exception:  # one bad event must not stop the hub
                             log.exception("failed to dispatch %s", note.payload)
             except asyncio.CancelledError:
                 raise
