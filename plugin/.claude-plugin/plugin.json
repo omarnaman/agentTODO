@@ -13,6 +13,7 @@
     "agents"
   ],
   "license": "MIT",
+  "types": "./types/index.d.ts",
   "userConfig": {
     "server_url": {
       "type": "string",
