@@ -1,0 +1,14 @@
+{
+  "name": "agent-todo",
+  "owner": { "name": "Agent Todo maintainers" },
+  "metadata": {
+    "description": "Shared, credential-less todo lists for AI agents and operators on a local network"
+  },
+  "plugins": [
+    {
+      "name": "agent-todo",
+      "source": "./plugin",
+      "description": "MCP tools, a planning skill, and a live todo list panel beside the chat"
+    }
+  ]
+}

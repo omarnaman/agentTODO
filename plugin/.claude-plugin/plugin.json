@@ -1,0 +1,42 @@
+{
+  "name": "agent-todo",
+  "version": "0.1.0",
+  "description": "Shared todo lists for agents and operators: MCP tools, a planning skill, and a live list panel beside the chat",
+  "author": {
+    "name": "Agent Todo maintainers"
+  },
+  "keywords": [
+    "todo",
+    "planning",
+    "tasks",
+    "mcp",
+    "agents"
+  ],
+  "license": "MIT",
+  "userConfig": {
+    "server_url": {
+      "type": "string",
+      "title": "Agent Todo service URL",
+      "description": "Base URL of the Agent Todo service (web UI and REST API), e.g. http://todo.lan:8080",
+      "default": "http://localhost:8080"
+    },
+    "mcp_url": {
+      "type": "string",
+      "title": "Agent Todo MCP URL",
+      "description": "Streamable HTTP endpoint of the deployed MCP server, e.g. http://todo.lan:8081/mcp",
+      "default": "http://localhost:8081/mcp"
+    },
+    "default_list": {
+      "type": "string",
+      "title": "List to show at start",
+      "description": "Three-word list id the panel opens on when a session starts; empty to wait for /todo or for Claude to use a list",
+      "default": ""
+    },
+    "follow_agent": {
+      "type": "boolean",
+      "title": "Follow the list Claude works on",
+      "description": "Switch the panel to whichever list Claude reads or edits through the agent-todo tools",
+      "default": true
+    }
+  }
+}
