@@ -1,0 +1,9 @@
+{
+  "id": "agent-todo-sync",
+  "name": "Agent Todo Sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Keep shared Agent Todo lists synced as notes, live, in both directions.",
+  "author": "Agent Todo maintainers",
+  "isDesktopOnly": false
+}

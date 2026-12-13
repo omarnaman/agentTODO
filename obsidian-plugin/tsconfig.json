@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "es2020", "module": "esnext", "moduleResolution": "bundler", "lib": ["es2022", "dom"],
+    "strict": true, "noUncheckedIndexedAccess": true, "noEmit": true, "skipLibCheck": true,
+    "isolatedModules": true, "types": ["node"]
+  },
+  "include": ["src", "test"]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "agent-todo-obsidian",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Obsidian plugin: keep Agent Todo lists synced as notes",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "dev": "node esbuild.config.mjs",
+    "test": "node esbuild.config.mjs test && node --test test-dist/*.test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "obsidian": "1.16",
+    "typescript": "5.9"
+  }
+}
