@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ data.title }} · Agent Todo{% endblock %}
+{% block main %}
+<section class="panel list-head">
+  <h1 id="title" contenteditable="plaintext-only" spellcheck="false">{{ data.title }}</h1>
+  <div class="meta">
+    <code id="list-id">{{ data.id }}</code>
+    <button class="ghost" data-copy="{{ data.id }}">Copy id</button>
+    <button class="ghost" data-copy="{{ data.urls.md }}">Copy markdown URL</button>
+    <button class="ghost" data-copy="curl -s {{ data.urls.md }}">Copy curl</button>
+    <span id="progress" class="muted"></span>
+    <span id="live" class="live" title="Changes appear here as they happen">○ connecting</span>
+    {% if data.archived %}<span class="pill blocked">Archived</span>{% endif %}
+  </div>
+  <p id="description" class="description" contenteditable="plaintext-only"
+     data-placeholder="Add a description of the goal">{{ data.description }}</p>
+  <div class="filters">
+    <select id="f-status" aria-label="Filter by status">
+      <option value="">All statuses</option>
+      <option value="todo">To do</option>
+      <option value="in_progress">In progress</option>
+      <option value="blocked">Blocked</option>
+      <option value="done">Done</option>
+      <option value="open">Not done</option>
+    </select>
+    <input id="f-owner" type="text" placeholder="Owner" aria-label="Filter by owner">
+    <input id="f-area" type="text" placeholder="Area" aria-label="Filter by area">
+  </div>
+</section>
+
+<div id="banner" class="banner" hidden></div>
+
+<section class="panel sheet-wrap">
+  <table class="sheet" id="sheet">
+    <colgroup>
+      <col class="c-num"><col class="c-task"><col class="c-status"><col class="c-owner">
+      <col class="c-area"><col class="c-notes"><col class="c-actions">
+    </colgroup>
+    <thead>
+      <tr><th>#</th><th>Task</th><th>Status</th><th>Owner</th><th>Area</th><th>Notes</th><th></th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <form id="add-task" class="add-row">
+    <input name="task" type="text" required maxlength="2000" placeholder="Add a task and press Enter">
+    <input name="owner" type="text" maxlength="200" placeholder="Owner">
+    <input name="area" type="text" maxlength="200" placeholder="Area">
+    <button type="submit">Add</button>
+  </form>
+</section>
+
+<details class="panel activity" id="activity-panel">
+  <summary>Activity</summary>
+  <ol id="activity"></ol>
+</details>
+
+<script id="initial-data" type="application/json">{{ data|tojson }}</script>
+{% endblock %}

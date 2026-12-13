@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="panel">
+  <h1>Todo lists</h1>
+  <div class="row-forms">
+    <form id="new-list" class="inline-form">
+      <input name="title" type="text" required maxlength="500" placeholder="Goal or plan, e.g. Ship v1">
+      <button type="submit">New list</button>
+    </form>
+    <form id="open-list" class="inline-form">
+      <input name="id" type="text" required placeholder="amber-falcon-river">
+      <button type="submit">Open</button>
+    </form>
+  </div>
+</section>
+
+{% if lists is not none %}
+<section class="panel">
+  {% if lists %}
+  <table class="index">
+    <thead><tr><th>List</th><th>Id</th><th>Progress</th><th>Updated</th></tr></thead>
+    <tbody>
+    {% for l in lists %}
+      <tr data-id="{{ l.id }}">
+        <td><a href="/{{ l.id }}">{{ l.title }}</a></td>
+        <td><code>{{ l.id }}</code></td>
+        <td class="prog">
+          <span class="bar" title="{{ l.counts.done }} of {{ l.counts.total }} done">
+            {% set pct = (100 * l.counts.done / l.counts.total) if l.counts.total else 0 %}
+            <span class="fill" style="width: {{ pct|round(0) }}%"></span>
+          </span>
+          {{ l.counts.done }}/{{ l.counts.total }}
+          {% if l.counts.blocked %}<span class="pill blocked">{{ l.counts.blocked }} blocked</span>{% endif %}
+        </td>
+        <td><time datetime="{{ l.updated_at }}">{{ l.updated_at[:16]|replace("T", " ") }}</time></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No lists yet. Create one above, or let an agent create one.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel muted small">
+  Agents: <code>curl {{ base }}/llms.txt</code> explains everything. Any list is readable as markdown at
+  <code>{{ base }}/&lt;id&gt;</code>.
+</section>
+{% endblock %}
