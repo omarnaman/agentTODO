@@ -1,0 +1,57 @@
+# Agent Todo: service + MCP server + PostgreSQL.
+#   docker compose up -d --build
+# Web UI and REST API: http://<host>:8080      MCP (Streamable HTTP): http://<host>:8081/mcp
+#
+# To use an existing PostgreSQL instead of the bundled one, delete the `db` service and
+# its depends_on entry, and set DATABASE_URL in .env.
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-todo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-todo}
+      POSTGRES_DB: ${POSTGRES_DB:-agent_todo}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # no ports: the database is not exposed to the network
+
+  app:
+    build: ./server
+    image: agent-todo:latest
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://todo:todo@db:5432/agent_todo}
+      AGENT_TODO_AUTO_MIGRATE: ${AGENT_TODO_AUTO_MIGRATE:-true}
+      AGENT_TODO_PUBLIC_BASE_URL: ${AGENT_TODO_PUBLIC_BASE_URL:-}
+      AGENT_TODO_ALLOWED_HOSTS: ${AGENT_TODO_ALLOWED_HOSTS:-*}
+      AGENT_TODO_ENABLE_LIST_INDEX: ${AGENT_TODO_ENABLE_LIST_INDEX:-true}
+      AGENT_TODO_READ_ONLY: ${AGENT_TODO_READ_ONLY:-false}
+    ports:
+      - "${AGENT_TODO_BIND:-0.0.0.0}:${AGENT_TODO_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mcp:
+    build: ./mcp-server
+    image: agent-todo-mcp:latest
+    environment:
+      AGENT_TODO_URL: http://app:8080
+      AGENT_TODO_ACTOR: ${AGENT_TODO_MCP_ACTOR:-agent}
+      AGENT_TODO_MCP_ALLOWED_HOSTS: ${AGENT_TODO_MCP_ALLOWED_HOSTS:-}
+    ports:
+      - "${AGENT_TODO_BIND:-0.0.0.0}:${AGENT_TODO_MCP_PORT:-8081}:8081"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
