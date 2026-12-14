@@ -79,6 +79,24 @@ docker run --rm -e DATABASE_URL=postgresql://... agent-todo agent-todo init-db
 docker run -d -p 8080:8080 -e DATABASE_URL=postgresql://... agent-todo
 ```
 
+### Behind Coolify or another reverse proxy
+
+`docker-compose.yml` publishes ports 8080 and 8081 on the host, which clashes with a proxy
+that already holds them (Coolify's Traefik uses 8080). Use `docker-compose.coolify.yml`
+instead: it publishes nothing, and the proxy reaches the containers over Docker's network.
+In Coolify:
+
+1. Create a Docker Compose resource from this repository and set **Docker Compose Location**
+   to `/docker-compose.coolify.yml`.
+2. Give `app` a domain with its container port, e.g. `https://todo.lan:8080`, and `mcp` one,
+   e.g. `https://mcp.todo.lan:8081`. The `:port` tells Coolify where to route; nothing is
+   published.
+3. Set `DATABASE_URL`. For a PostgreSQL on the same machine use `host.docker.internal`; for a
+   Coolify-managed database use the internal URL it shows.
+
+Live updates pass through Traefik as they are; a proxy that buffers responses (some nginx
+setups) must not buffer `text/event-stream` (the service sends `X-Accel-Buffering: no`).
+
 ### Bundled PostgreSQL (optional)
 
 If you have no PostgreSQL, the Compose file can run one beside the services. It is not

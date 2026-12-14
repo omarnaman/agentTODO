@@ -1,0 +1,40 @@
+# Agent Todo behind Coolify (or any reverse proxy on the same Docker host).
+#
+# Unlike docker-compose.yml, this publishes no host ports: the proxy reaches the containers
+# over Docker's network, so nothing clashes with ports already taken on the host (Coolify's
+# own proxy uses 8080). In Coolify:
+#   - Docker Compose Location: /docker-compose.coolify.yml
+#   - Domains: app -> https://todo.example.lan:8080   mcp -> https://mcp.todo.example.lan:8081
+#     (the :port suffix tells Coolify which container port to route to; it is not published)
+#   - Environment: DATABASE_URL (required), e.g. postgresql://todo:secret@host.docker.internal:5432/agent_todo
+#     for a PostgreSQL on the same machine, or the internal URL of a Coolify-managed database.
+
+services:
+  app:
+    build: ./server
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to your PostgreSQL}
+      AGENT_TODO_AUTO_MIGRATE: ${AGENT_TODO_AUTO_MIGRATE:-true}
+      AGENT_TODO_PUBLIC_BASE_URL: ${AGENT_TODO_PUBLIC_BASE_URL:-}
+      AGENT_TODO_ALLOWED_HOSTS: ${AGENT_TODO_ALLOWED_HOSTS:-*}
+      AGENT_TODO_ENABLE_LIST_INDEX: ${AGENT_TODO_ENABLE_LIST_INDEX:-true}
+      AGENT_TODO_READ_ONLY: ${AGENT_TODO_READ_ONLY:-false}
+    expose:
+      - "8080"
+    # lets DATABASE_URL reach a PostgreSQL on the Docker host as host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  mcp:
+    build: ./mcp-server
+    environment:
+      AGENT_TODO_URL: http://app:8080
+      AGENT_TODO_ACTOR: ${AGENT_TODO_MCP_ACTOR:-agent}
+      AGENT_TODO_MCP_ALLOWED_HOSTS: ${AGENT_TODO_MCP_ALLOWED_HOSTS:-}
+    expose:
+      - "8081"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
